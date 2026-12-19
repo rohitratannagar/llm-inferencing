@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: vllm-gpu-service
+
+spec:
+  selector:
+    app: vllm-gpu
+
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+
+  type: ClusterIP

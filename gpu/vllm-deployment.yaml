@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-gpu-server
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: vllm-gpu
+
+  template:
+    metadata:
+      labels:
+        app: vllm-gpu
+
+    spec:
+      containers:
+        - name: vllm
+
+          # Official GPU image (CUDA). Pair with a cluster that has NVIDIA device plugin / GPU Operator.
+          image: vllm/vllm-openai:latest
+
+          args:
+            - Qwen/Qwen3-0.6B
+            - --dtype
+            - bfloat16
+            - --max-model-len
+            - "4096"
+            - --max-num-seqs
+            - "8"
+            - --gpu-memory-utilization
+            - "0.85"
+            - --enable-auto-tool-choice
+            - --tool-call-parser
+            - hermes
+
+          ports:
+            - containerPort: 8000
+
+          env:
+            - name: HF_HOME
+              value: /tmp/huggingface
+
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+              nvidia.com/gpu: "1"
+
+            limits:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: "1"
+
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
