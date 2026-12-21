@@ -25,22 +25,39 @@ spec:
             - containerPort: 8080
               name: http
 
+          # Model, context, and upstream URL — switch ConfigMap name for CPU path:
+          #   llm-runtime-gpu  → gpu/llm-runtime-configmap.yaml
+          #   llm-runtime-cpu  → with-cpu/llm-runtime-configmap.yaml
           env:
             - name: VLLM_BASE_URL
-              value: http://vllm-service:8000
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: VLLM_BASE_URL
 
-            # Must match MODEL_NAME on the vLLM deployment
             - name: VLLM_MODEL
-              value: Qwen/Qwen3-0.6B
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: SERVED_MODEL_NAME
+
+            - name: MAX_MODEL_LEN
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: MAX_MODEL_LEN
+
+            - name: VLLM_TIMEOUT
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: VLLM_TIMEOUT
 
             - name: API_HOST
               value: "0.0.0.0"
 
             - name: API_PORT
               value: "8080"
-
-            - name: VLLM_TIMEOUT
-              value: "120"
 
             - name: LOG_LEVEL
               value: INFO

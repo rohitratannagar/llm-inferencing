@@ -21,24 +21,70 @@ spec:
           # Official GPU image (CUDA). Pair with a cluster that has NVIDIA device plugin / GPU Operator.
           image: vllm/vllm-openai:latest
 
+          # Runtime knobs come from ConfigMap `llm-runtime-gpu` (gpu/llm-runtime-configmap.yaml).
+          command:
+            - /bin/sh
+            - -c
           args:
-            - Qwen/Qwen3-0.6B
-            - --dtype
-            - bfloat16
-            - --max-model-len
-            - "4096"
-            - --max-num-seqs
-            - "8"
-            - --gpu-memory-utilization
-            - "0.85"
-            - --enable-auto-tool-choice
-            - --tool-call-parser
-            - hermes
+            - |
+              set -e
+              if [ -n "${SERVED_MODEL_NAME:-}" ]; then
+                exec vllm serve "${MODEL_NAME}" \
+                  --served-model-name "${SERVED_MODEL_NAME}" \
+                  --dtype "${DTYPE}" \
+                  --max-model-len "${MAX_MODEL_LEN}" \
+                  --max-num-seqs "${MAX_NUM_SEQS}" \
+                  --gpu-memory-utilization "${GPU_MEMORY_UTILIZATION}" \
+                  --enable-auto-tool-choice \
+                  --tool-call-parser hermes
+              else
+                exec vllm serve "${MODEL_NAME}" \
+                  --dtype "${DTYPE}" \
+                  --max-model-len "${MAX_MODEL_LEN}" \
+                  --max-num-seqs "${MAX_NUM_SEQS}" \
+                  --gpu-memory-utilization "${GPU_MEMORY_UTILIZATION}" \
+                  --enable-auto-tool-choice \
+                  --tool-call-parser hermes
+              fi
 
           ports:
             - containerPort: 8000
 
           env:
+            # Engine knobs from shared ConfigMap (avoid envFrom so API-only keys
+            # like VLLM_BASE_URL are not injected into the vLLM process).
+            - name: MODEL_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: MODEL_NAME
+            - name: SERVED_MODEL_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: SERVED_MODEL_NAME
+                  optional: true
+            - name: MAX_MODEL_LEN
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: MAX_MODEL_LEN
+            - name: DTYPE
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: DTYPE
+            - name: MAX_NUM_SEQS
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: MAX_NUM_SEQS
+            - name: GPU_MEMORY_UTILIZATION
+              valueFrom:
+                configMapKeyRef:
+                  name: llm-runtime-gpu
+                  key: GPU_MEMORY_UTILIZATION
+
             - name: HF_HOME
               value: /tmp/huggingface
 

@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.core.config import get_settings
@@ -31,9 +32,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.http_client = client
     app.state.llm_service = LLMService(settings, client)
     logger.info(
-        "Started LLM API server; vLLM base URL=%s model=%s",
+        "Started LLM API server; vLLM base URL=%s model=%s max_model_len=%s",
         settings.vllm_base_url,
         settings.vllm_model,
+        settings.max_model_len,
     )
     try:
         yield
@@ -47,6 +49,12 @@ app = FastAPI(
     description="FastAPI backend that proxies chat requests to a vLLM OpenAI-compatible server.",
     version="1.0.0",
     lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 app.include_router(router)
 

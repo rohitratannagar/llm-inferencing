@@ -26,26 +26,23 @@ spec:
 
           args:
             - >-
-              vllm serve ${MODEL_NAME}
-              --dtype float32
-              --max-model-len 4096
-              --max-num-seqs 1
+              exec vllm serve "${MODEL_NAME}"
+              --dtype "${DTYPE}"
+              --max-model-len "${MAX_MODEL_LEN}"
+              --max-num-seqs "${MAX_NUM_SEQS}"
               --enable-auto-tool-choice
               --tool-call-parser hermes
 
           ports:
             - containerPort: 8000
 
-          env:
-            # Change this to any vLLM-supported Hugging Face model id
-            - name: MODEL_NAME
-              value: Qwen/Qwen3-0.6B
+          envFrom:
+            - configMapRef:
+                name: llm-runtime-cpu
 
+          env:
             - name: HF_HOME
               value: /tmp/huggingface
-
-            - name: VLLM_CPU_KVCACHE_SPACE
-              value: "4"
 
           volumeMounts:
             - name: dshm

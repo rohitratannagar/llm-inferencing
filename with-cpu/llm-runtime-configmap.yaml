@@ -1,0 +1,19 @@
+# CPU runtime profile. Change model / context here, then:
+#   oc apply -f with-cpu/
+#   oc rollout restart deployment/vllm-server deployment/llm-api-server
+# Point llm-api-server configMapKeyRef at llm-runtime-cpu when using this path.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-runtime-cpu
+  labels:
+    app.kubernetes.io/part-of: llm-inferencing
+    app.kubernetes.io/component: cpu
+data:
+  MODEL_NAME: "Qwen/Qwen3-0.6B"
+  MAX_MODEL_LEN: "4096"
+  DTYPE: "float32"
+  MAX_NUM_SEQS: "1"
+  VLLM_BASE_URL: "http://vllm-service:8000"
+  VLLM_TIMEOUT: "120"
+  VLLM_CPU_KVCACHE_SPACE: "4"

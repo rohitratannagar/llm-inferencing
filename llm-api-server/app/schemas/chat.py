@@ -10,7 +10,12 @@ class ChatRequest(BaseModel):
 
     message: str = Field(..., min_length=1, description="User message to send to the model")
     temperature: float = Field(0.7, ge=0.0, le=2.0)
-    max_tokens: int = Field(200, ge=1, le=4096)
+    # None → API uses Settings.max_model_len (from ConfigMap / env).
+    max_tokens: int | None = Field(
+        None,
+        ge=1,
+        description="Max completion tokens; defaults to configured max_model_len",
+    )
 
 
 class ChatResponse(BaseModel):
@@ -31,7 +36,11 @@ class ChatCompletionsRequest(BaseModel):
 
     messages: list[ChatMessage] = Field(..., min_length=1)
     temperature: float = Field(0.7, ge=0.0, le=2.0)
-    max_tokens: int = Field(200, ge=1, le=4096)
+    max_tokens: int | None = Field(
+        None,
+        ge=1,
+        description="Max completion tokens; defaults to configured max_model_len",
+    )
 
 
 class ChatCompletionsResponse(BaseModel):
@@ -46,4 +55,12 @@ class HealthResponse(BaseModel):
     """Backend health payload."""
 
     status: str
+    vllm_base_url: str
+
+
+class RuntimeConfigResponse(BaseModel):
+    """Public runtime knobs for clients (UI, scripts)."""
+
+    model: str
+    max_model_len: int
     vllm_base_url: str

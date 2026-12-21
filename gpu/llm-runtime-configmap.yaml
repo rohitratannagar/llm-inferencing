@@ -1,0 +1,29 @@
+# GPU runtime profile. Change model / context here, then:
+#   oc apply -f gpu/
+#   oc rollout restart deployment/vllm-gpu-server deployment/llm-api-server
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-runtime-gpu
+  labels:
+    app.kubernetes.io/part-of: llm-inferencing
+    app.kubernetes.io/component: gpu
+data:
+  # Hugging Face weights id (what vLLM downloads/loads)
+  MODEL_NAME: "Qwen/Qwen2.5-3B-Instruct"
+
+  # Public OpenAI model id (/v1/models, API VLLM_MODEL, Cursor). Change this only.
+  # Set empty "" to omit --served-model-name (API still uses MODEL_NAME — edit k8s if so).
+  SERVED_MODEL_NAME: "roxie-gpu-1"
+
+  # Context window passed to vLLM --max-model-len and used as API/UI max_tokens default
+  MAX_MODEL_LEN: "16384"
+
+  # vLLM engine tuning (GPU)
+  DTYPE: "half"
+  MAX_NUM_SEQS: "4"
+  GPU_MEMORY_UTILIZATION: "0.90"
+
+  # API → vLLM upstream (in-cluster Service DNS)
+  VLLM_BASE_URL: "http://vllm-gpu-service:8000"
+  VLLM_TIMEOUT: "120"

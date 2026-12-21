@@ -2,7 +2,7 @@
 
 Kubernetes / OpenShift setup for serving Hugging Face models with vLLM, plus a FastAPI proxy (`llm-api-server`) that exposes cleaner APIs for clients.
 
-Default model in the manifests: `Qwen/Qwen3-0.6B` (any vLLM-supported model can be configured via env vars).
+Default GPU model in the manifests: `Qwen/Qwen2.5-3B-Instruct` (16k context; any vLLM-supported model can be configured via env vars).
 
 ```text
 Client → llm-api-server (:8080) → vLLM (:8000) → configured model
@@ -12,46 +12,51 @@ Client → llm-api-server (:8080) → vLLM (:8000) → configured model
 
 | Path | Purpose |
 | --- | --- |
-| `with-cpu/` | vLLM Deployment + Service for CPU inference |
-| `gpu/` | vLLM Deployment + Service for NVIDIA GPU inference |
+| `with-cpu/` | CPU ConfigMap + vLLM Deployment/Service |
+| `gpu/` | GPU ConfigMap + vLLM Deployment/Service |
 | `llm-api-server/` | FastAPI proxy app, Dockerfile, and K8s manifests |
+| `ui/` | Simple browser chat client for the API |
 
 ## Architecture
 
-1. **vLLM** loads the model and serves an OpenAI-compatible API on port `8000`.
-2. **llm-api-server** sits in front of vLLM, validates requests, and returns simplified responses on port `8080`.
-3. In-cluster, the proxy talks to CPU vLLM via `http://vllm-service:8000`.
+1. **ConfigMap** (`llm-runtime-gpu` or `llm-runtime-cpu`) holds model id, context window, dtype, and upstream URL.
+2. **vLLM** reads those values and serves an OpenAI-compatible API on port `8000`.
+3. **llm-api-server** reads the matching ConfigMap and exposes `/chat`, `/config`, etc. on `8080`.
+4. **ui/** loads `/config` so `max_tokens` tracks the configured context window.
 
-## Configuring the model
+## Configuring model & context (ConfigMap)
 
-The model is **not hard-coded** in app logic. Set the same Hugging Face model id in both places:
-
-| Component | Env var | Manifest |
+| Path | ConfigMap name | Used by |
 | --- | --- | --- |
-| vLLM (CPU) | `MODEL_NAME` | `with-cpu/vllm-deployment.yaml` |
-| API proxy | `VLLM_MODEL` | `llm-api-server/k8s/deployment.yaml` (or `.env` locally) |
+| `gpu/llm-runtime-configmap.yaml` | `llm-runtime-gpu` | `gpu/` + API (default) |
+| `with-cpu/llm-runtime-configmap.yaml` | `llm-runtime-cpu` | `with-cpu/` (+ retarget API) |
 
-Example — switch to another model:
+Edit the profile you use, then roll:
 
-```yaml
-# with-cpu/vllm-deployment.yaml
-- name: MODEL_NAME
-  value: meta-llama/Llama-3.2-1B-Instruct
-
-# llm-api-server/k8s/deployment.yaml
-- name: VLLM_MODEL
-  value: meta-llama/Llama-3.2-1B-Instruct
+```bash
+# GPU path (default)
+oc apply -f gpu/
+oc apply -f llm-api-server/k8s/
+oc rollout restart deployment/vllm-gpu-server deployment/llm-api-server
 ```
 
-Then re-apply and restart both deployments. The model must be supported by vLLM and fit available CPU/GPU memory. Tool-calling flags (`hermes`, etc.) may need to match the model family.
+Shared keys:
+
+| Key | Purpose |
+| --- | --- |
+| `MODEL_NAME` | Hugging Face weights id (what vLLM loads) |
+| `SERVED_MODEL_NAME` | Public `model` id for API/Cursor (`VLLM_MODEL`); edit this to rename |
+| `MAX_MODEL_LEN` | Context window (`--max-model-len` + API/UI default `max_tokens`) |
+| `DTYPE` / `MAX_NUM_SEQS` | vLLM engine tuning |
+| `GPU_MEMORY_UTILIZATION` | GPU only |
+| `VLLM_BASE_URL` | API → vLLM Service URL |
+| `VLLM_TIMEOUT` | API upstream timeout (seconds) |
 
 ## Deploy (CPU path)
 
 ```bash
-# 1. vLLM on CPU
 oc apply -f with-cpu/
-
-# 2. API proxy (image: docker.io/rohitratannagar/llm-api-server:latest)
+# In llm-api-server/k8s/deployment.yaml, point configMapKeyRef name → llm-runtime-cpu
 oc apply -f llm-api-server/k8s/
 ```
 
@@ -79,6 +84,7 @@ Base URL (with port-forward): `http://localhost:8080`
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Liveness check; returns status and configured vLLM URL |
+| `GET` | `/config` | Runtime config for clients (`model`, `max_model_len`, `vllm_base_url`) |
 | `GET` | `/models` | Lists models from upstream vLLM |
 | `POST` | `/chat` | Single-turn chat (simple `message` → `answer`) |
 | `POST` | `/chat/completions` | Multi-turn chat with full message history |
@@ -118,7 +124,7 @@ Single-turn request.
 | --- | --- | --- | --- |
 | `message` | string | required | User prompt |
 | `temperature` | float | `0.7` | Range `0.0`–`2.0` |
-| `max_tokens` | int | `200` | Range `1`–`4096` |
+| `max_tokens` | int | `max_model_len` | Optional; defaults to ConfigMap `MAX_MODEL_LEN` |
 
 ```bash
 curl -s http://localhost:8080/chat \
@@ -126,7 +132,7 @@ curl -s http://localhost:8080/chat \
   -d '{
     "message": "Explain Kubernetes in simple terms.",
     "temperature": 0.7,
-    "max_tokens": 200
+    "max_tokens": 16384
   }' | jq
 ```
 
@@ -148,7 +154,7 @@ Multi-turn chat with history.
 | --- | --- | --- | --- |
 | `messages` | array | required | Items: `{ "role": "system\|user\|assistant", "content": "..." }` |
 | `temperature` | float | `0.7` | Range `0.0`–`2.0` |
-| `max_tokens` | int | `200` | Range `1`–`4096` |
+| `max_tokens` | int | `max_model_len` | Optional; defaults to ConfigMap `MAX_MODEL_LEN` |
 
 ```bash
 curl -s http://localhost:8080/chat/completions \
@@ -161,7 +167,7 @@ curl -s http://localhost:8080/chat/completions \
       {"role": "user", "content": "How does that relate to a Deployment?"}
     ],
     "temperature": 0.7,
-    "max_tokens": 200
+    "max_tokens": 16384
   }' | jq
 ```
 
@@ -170,7 +176,7 @@ Example response:
 ```json
 {
   "answer": "...",
-  "model": "Qwen/Qwen3-0.6B",
+  "model": "Qwen/Qwen2.5-3B-Instruct",
   "usage": {
     "prompt_tokens": 0,
     "completion_tokens": 0,
@@ -181,9 +187,14 @@ Example response:
 
 `model` in the response reflects the configured `VLLM_MODEL`.
 
-## GPU path (optional)
+## GPU path
 
-Manifests live under `gpu/`. Deploy those instead of (or alongside, with different names) `with-cpu/` when nodes have NVIDIA GPUs. Point `VLLM_BASE_URL` at `http://vllm-gpu-service:8000` if you switch the proxy to GPU vLLM.
+```bash
+oc apply -f gpu/
+oc apply -f llm-api-server/k8s/
+```
+
+`VLLM_BASE_URL` in the GPU ConfigMap already points at `http://vllm-gpu-service:8000`.
 
 ## More detail
 

@@ -15,7 +15,10 @@ class Settings(BaseSettings):
     )
 
     vllm_base_url: str = "http://localhost:8000"
-    vllm_model: str = "Qwen/Qwen3-0.6B"
+    # OpenAI model id sent to vLLM (ConfigMap SERVED_MODEL_NAME; HF weights use MODEL_NAME).
+    vllm_model: str = "roxie-gpu-1"
+    # Must match vLLM --max-model-len (ConfigMap key MAX_MODEL_LEN).
+    max_model_len: int = 16384
     api_host: str = "0.0.0.0"
     api_port: int = 8080
     # Seconds for connecting to and waiting on vLLM responses.

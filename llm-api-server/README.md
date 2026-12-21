@@ -1,6 +1,6 @@
 # LLM API Server
 
-FastAPI backend that sits in front of a vLLM OpenAI-compatible server and exposes cleaner custom APIs for clients. The upstream model is configurable via `VLLM_MODEL` (default example: `Qwen/Qwen3-0.6B`).
+FastAPI backend that sits in front of a vLLM OpenAI-compatible server and exposes cleaner custom APIs for clients. The upstream model is configurable via `VLLM_MODEL` (default example: `Qwen/Qwen2.5-3B-Instruct`).
 
 ```text
 Client → FastAPI Backend (:8080) → vLLM API (:8000) → configured model
@@ -42,7 +42,7 @@ Edit `.env` if needed:
 
 ```env
 VLLM_BASE_URL=http://localhost:8000
-VLLM_MODEL=Qwen/Qwen3-0.6B
+VLLM_MODEL=Qwen/Qwen2.5-3B-Instruct
 API_HOST=0.0.0.0
 API_PORT=8080
 ```
@@ -59,19 +59,26 @@ Or:
 python -m app.main
 ```
 
-## Configuring vLLM URL and model
+## Configuring vLLM URL, model, and context
 
 | Environment | `VLLM_BASE_URL` example |
 | --- | --- |
 | Local Mac + `oc port-forward` | `http://localhost:8000` |
-| Same OpenShift project as vLLM | `http://vllm-service:8000` |
+| Same OpenShift project as GPU vLLM | `http://vllm-gpu-service:8000` |
 
 | Variable | Purpose |
 | --- | --- |
 | `VLLM_BASE_URL` | Upstream vLLM base URL |
-| `VLLM_MODEL` | Hugging Face model id sent on chat requests; must match the model vLLM was started with (`MODEL_NAME` in `with-cpu/vllm-deployment.yaml`) |
+| `VLLM_MODEL` | Must match ConfigMap `SERVED_MODEL_NAME` (not the HF `MODEL_NAME` path) |
+| `MAX_MODEL_LEN` | Context window; default `max_tokens` and validation ceiling |
 
-In Kubernetes, both are set under `k8s/deployment.yaml`. Locally, set them in `.env`.
+In Kubernetes these come from ConfigMap `llm-runtime-gpu` (`../gpu/llm-runtime-configmap.yaml`) via `k8s/deployment.yaml` (use `llm-runtime-cpu` / `../with-cpu/` for the CPU path). Locally, set them in `.env`.
+
+`GET /config` returns `{ model, max_model_len, vllm_base_url }` for UIs.
+
+## Chat UI
+
+See the separate [`ui/`](../ui/) folder for a simple browser chat client.
 
 ## Test endpoints with curl
 
@@ -97,7 +104,7 @@ curl -s http://localhost:8080/chat \
   -d '{
     "message": "Explain Kubernetes in simple terms.",
     "temperature": 0.7,
-    "max_tokens": 200
+    "max_tokens": 16384
   }' | jq
 ```
 
@@ -114,7 +121,7 @@ curl -s http://localhost:8080/chat/completions \
       {"role": "user", "content": "How does that relate to a Deployment?"}
     ],
     "temperature": 0.7,
-    "max_tokens": 200
+    "max_tokens": 16384
   }' | jq
 ```
 
@@ -133,7 +140,7 @@ Run against a local port-forwarded vLLM:
 ```bash
 podman run --rm -p 8080:8080 \
   -e VLLM_BASE_URL=http://host.containers.internal:8000 \
-  -e VLLM_MODEL=Qwen/Qwen3-0.6B \
+  -e VLLM_MODEL=Qwen/Qwen2.5-3B-Instruct \
   docker.io/rohitratannagar/llm-api-server:latest
 ```
 
